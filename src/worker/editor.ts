@@ -17,11 +17,15 @@ export async function writePointer(root: string, key: string, jiraUrl: string): 
  for (const path of [join(root,'.orca'),join(root,'.orca','jira-views')]) {await mkdir(path,{recursive:true}); if ((await lstat(path)).isSymbolicLink()) throw new Error('Jira view directory must not be a symlink');}
  const file=join(root,'.orca','jira-views',key+'.xiaomi-jira');
  const temp=file+'.'+randomUUID()+'.tmp'; await writeFile(temp,JSON.stringify({schema:'xiaomi-jira/v1',issueKey:key,jiraUrl},null,2)+'\n',{flag:'wx'}); await rename(temp,file);
- // git resolves linked-worktree .git files and the shared info/exclude correctly.
- const {stdout}=await promisify(execFile)('git',['rev-parse','--git-path','info/exclude'],{cwd:root,encoding:'utf8'});
- const exclude=resolve(root,stdout.trim()); await mkdir(resolve(exclude,'..'),{recursive:true});
- let existing=''; try {existing=await readFile(exclude,'utf8');} catch(e) {if ((e as NodeJS.ErrnoException).code!=='ENOENT') throw e;}
- if (!existing.split(/\r?\n/).includes('/.orca/jira-views/')) await writeFile(exclude,(existing.endsWith('\n')||!existing?'':'\n')+'/.orca/jira-views/\n',{flag:'a'});
+ // git resolves linked-worktree .git files and the shared info/exclude correctly; skip when workspace is not a git repo.
+ try {
+  const {stdout}=await promisify(execFile)('git',['rev-parse','--git-path','info/exclude'],{cwd:root,encoding:'utf8'});
+  const exclude=resolve(root,stdout.trim()); await mkdir(resolve(exclude,'..'),{recursive:true});
+  let existing=''; try {existing=await readFile(exclude,'utf8');} catch(e) {if ((e as NodeJS.ErrnoException).code!=='ENOENT') throw e;}
+  if (!existing.split(/\r?\n/).includes('/.orca/jira-views/')) await writeFile(exclude,(existing.endsWith('\n')||!existing?'':'\n')+'/.orca/jira-views/\n',{flag:'a'});
+ } catch {
+  // Non-git folder workspaces do not have .git/info/exclude; pointer file is still valid.
+ }
  return file;
 }
 export async function openEditor(host: WorkerHost,key: string,jiraUrl: string) {

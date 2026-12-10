@@ -22451,16 +22451,19 @@ async function writePointer(root, key, jiraUrl) {
   const temp = file + "." + randomUUID3() + ".tmp";
   await writeFile2(temp, JSON.stringify({ schema: "xiaomi-jira/v1", issueKey: key, jiraUrl }, null, 2) + "\n", { flag: "wx" });
   await rename(temp, file);
-  const { stdout } = await promisify2(execFile2)("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: root, encoding: "utf8" });
-  const exclude = resolve(root, stdout.trim());
-  await mkdir3(resolve(exclude, ".."), { recursive: true });
-  let existing = "";
   try {
-    existing = await readFile(exclude, "utf8");
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
+    const { stdout } = await promisify2(execFile2)("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: root, encoding: "utf8" });
+    const exclude = resolve(root, stdout.trim());
+    await mkdir3(resolve(exclude, ".."), { recursive: true });
+    let existing = "";
+    try {
+      existing = await readFile(exclude, "utf8");
+    } catch (e) {
+      if (e.code !== "ENOENT") throw e;
+    }
+    if (!existing.split(/\r?\n/).includes("/.orca/jira-views/")) await writeFile2(exclude, (existing.endsWith("\n") || !existing ? "" : "\n") + "/.orca/jira-views/\n", { flag: "a" });
+  } catch {
   }
-  if (!existing.split(/\r?\n/).includes("/.orca/jira-views/")) await writeFile2(exclude, (existing.endsWith("\n") || !existing ? "" : "\n") + "/.orca/jira-views/\n", { flag: "a" });
   return file;
 }
 async function openEditor(host, key, jiraUrl) {
