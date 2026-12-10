@@ -12,6 +12,9 @@ export interface AttachmentProgress { downloadId: string; issueKey: string; atta
 export interface BotInfo { name: string; [key: string]: unknown }
 export interface BotAnalysisJob { id: string; issueKey: string; botName: string; state: 'sending' | 'running' | 'completed' | 'failed' | 'unknown'; createdAt: string; updatedAt: string; messageId?: string; chatId?: string; result?: string; error?: string }
 export interface EditorContext { schema: 'xiaomi-jira/v1'; issueKey: string; jiraUrl: string }
+export interface EditorPreferences { defaultEditorWorkspace: string; clickIssueOpensEditor: boolean }
+export interface EditorOpenResult { ok: boolean; workspacePath?: string; workspaceId?: string; error?: string }
+export interface WorkspaceInfo { id: string; name: string; path: string; isActive: boolean }
 export interface RpcMap {
  'auth.getStatus': {input: undefined; output: AuthStatus};
  'auth.saveCredentials': {input: Credentials; output: AuthStatus};
@@ -20,7 +23,10 @@ export interface RpcMap {
  'jira.searchIssues': {input: {jql?: string; startAt?: number; maxResults?: number}; output: SearchResult};
  'jira.getIssue': {input: {issueKey: string}; output: JiraIssue};
  'jira.addComment': {input: {issueKey: string; body: string}; output: JiraComment};
- 'jira.openInEditorTab': {input: {issueKey: string}; output: {path: string}};
+ 'workspace.listWorkspaces': {input: undefined; output: {workspaces: WorkspaceInfo[]}};
+ 'workspace.getEditorPreferences': {input: undefined; output: EditorPreferences};
+ 'workspace.setEditorPreferences': {input: Partial<EditorPreferences>; output: EditorPreferences};
+ 'jira.openInEditorTab': {input: {issueKey: string; workspaceTarget?: string}; output: EditorOpenResult};
  'jira.getEditorContext': {input: {content: string | EditorContext}; output: EditorContext};
  'attachment.download': {input: {issueKey: string; attachmentId: string; confirmed?: boolean}; output: DownloadedAttachment};
  'attachment.saveAs': {input: {downloadId: string; destination: string}; output: {path: string}};

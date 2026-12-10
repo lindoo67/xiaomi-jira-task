@@ -13,6 +13,11 @@ export const DEFAULT_SETTINGS = Object.freeze({
   attachmentAutoConfirmMb: 20,
 });
 
+export const DEFAULT_EDITOR_PREFERENCES = Object.freeze({
+  defaultEditorWorkspace: '',
+  clickIssueOpensEditor: true,
+});
+
 export const JQL_PRESETS = Object.freeze([
   {
     id: 'assigned_to_me',

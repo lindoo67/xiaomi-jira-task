@@ -25,9 +25,11 @@
 
 ### 1.2 `.xiaomi-jira` 大屏 Editor
 
-插件为 `.xiaomi-jira` 文件注册了自定义编辑器（`xiaomi-jira-view`）。从面板点「在大屏打开」时：
+插件为 `.xiaomi-jira` 文件注册了自定义编辑器（`xiaomi-jira-view`）。在侧边栏点击 Jira 单即可直接打开中间的 Editor Tab（由 `clickIssueOpensEditor` 控制，默认开启），也可以在 Issue 详情里点「在 Editor 标签页大屏打开」。打开时：
 
-- 插件在当前工作区写入 `.orca/jira-views/<ISSUE-KEY>.xiaomi-jira` 指针文件（同时把该目录写进 Git 的 `info/exclude`，不污染工作区状态）；
+- 大屏工作区由 `defaultEditorWorkspace` 决定：留空用当前激活的工作区；填工作区 ID / 名称 / 已注册工作区的绝对路径则用对应工作区；填未注册的本地绝对目录时，插件会先递归创建该目录，再用 `orca repo add --kind folder` 注册成 Orca Folder 工作区后使用（不需要是 Git 仓库）；
+- **匹配或注册失败时直接报错，不会静默回退到当前激活工作区**——只有完全不指定目标（取值为空）时才会用当前激活工作区；
+- 插件在大屏工作区写入 `.orca/jira-views/<ISSUE-KEY>.xiaomi-jira` 指针文件（Git 工作区还会把该目录写进 `info/exclude`，不污染工作区状态）；
 - Orca 打开编辑器 Tab，大屏展示单个 Issue 的摘要、描述、评论、附件与 Bot 分析结果；
 - 指针文件里只放 `schema` / `issueKey` / `jiraUrl`，切回 `Source` 视图可以直接看到，别的 Jira 实例打开会被拒绝。
 
@@ -90,6 +92,8 @@ orca plugin open local.xiaomi-jira-task --panel xiaomi-jira
 | `proxyUrl` | string | （空） | 出网代理，例如 `http://proxy.corp:8080`；留空直连 |
 | `attachmentAutoConfirmMb` | number | `20` | 附件自动确认阈值（MB），超过则需二次确认 |
 | `insecureSkipTlsVerify` | boolean | `false` | 跳过 TLS 证书校验。默认校验证书；仅在明确受信任的内网自签 / 网关证书环境下显式打开 |
+| `defaultEditorWorkspace` | string | （空） | 默认大屏工作区：可填工作区 ID、工作区名称或本地绝对目录路径。填未注册的本地绝对目录时，插件会自动创建该目录并注册为 Orca Folder 工作区（无需 Git 仓库）；留空 = 使用当前激活的工作区。抽屉里保存的偏好会覆盖这里的取值 |
+| `clickIssueOpensEditor` | boolean | `true` | 在侧边栏点击 Jira 单时是否直接打开中间的 Editor Tab。关闭后点击只展开详情，仍可用详情页的「在 Editor 标签页大屏打开」按钮进入大屏 |
 
 ### 3.2 插件内加密凭证（面板内填写，不落 Git）
 
@@ -100,6 +104,14 @@ orca plugin open local.xiaomi-jira-task --panel xiaomi-jira
 | `app_key` | CAS 应用密钥，用于 AES-ECB 加密密码与计算 x5 签名（16/24/32 字节） |
 
 凭证存放在 Orca 为插件分配的加密 secrets 文件里（能力 `secrets:own`）。**Linux 上如果系统密钥环不可用，插件会退回到「仅内存」模式，重启 Orca 后需要重新填写**——详见 [docs/SETUP.md 第 3.3 节](docs/SETUP.md)。
+
+### 3.3 默认大屏工作区与点击直开
+
+- **默认大屏工作区**：面板右上角的「连接与凭证」抽屉里可以直接下拉选择 Orca 已注册的本地工作区，或选「自定义本地目录路径…」后填一个本地绝对目录；下拉框里的「跟随当前激活工作区（默认）」等价于把 `defaultEditorWorkspace` 留空。填未注册的本地绝对目录时，插件会先递归创建该目录、再把它注册成 Orca Folder 工作区（不需要 Git 仓库），之后的大屏就落在这个目录里；匹配或注册失败会直接报错，不会静默回退到当前激活工作区。
+- **抽屉保存的是插件偏好**：点「保存大屏偏好」写入的是插件自己的 storage（键 `editorPreferences`，能力 `storage:own`），**不会回写 Orca 原生的 Plugin Settings 表单**；读取顺序是 plugin storage → 原生 Plugin Settings → 内置默认值，也就是说在抽屉里保存过之后，原生设置里的同名参数不再生效。
+- **点击直开**：`clickIssueOpensEditor` 为 `true`（默认）时，在侧边栏点击 Jira 单直接打开中间的 Editor Tab；设为 `false` 后点击只展开详情，仍可用详情页的「在 Editor 标签页大屏打开」按钮进入大屏。
+
+完整说明（含匹配顺序、报错文案与生效优先级表）见 [docs/SETUP.md 第 3.7 节](docs/SETUP.md)。
 
 ---
 

@@ -16,6 +16,9 @@ test('RPC_METHODS and RPC_EVENTS strictly align with contracts.ts', () => {
     'jira.searchIssues',
     'jira.getIssue',
     'jira.addComment',
+    'workspace.listWorkspaces',
+    'workspace.getEditorPreferences',
+    'workspace.setEditorPreferences',
     'jira.openInEditorTab',
     'jira.getEditorContext',
     'attachment.download',
@@ -29,7 +32,7 @@ test('RPC_METHODS and RPC_EVENTS strictly align with contracts.ts', () => {
   assert.deepEqual(RPC_EVENTS, ['attachment:progress', 'bot:jobUpdated']);
 });
 
-test('createOrcaBridge invokes all 16 RPC endpoints with contract-compliant payloads', async () => {
+test('createOrcaBridge invokes all RPC endpoints with contract-compliant payloads', async () => {
   const calls = [];
   const listeners = new Map();
   const openedExternal = [];
@@ -82,7 +85,12 @@ test('createOrcaBridge invokes all 16 RPC endpoints with contract-compliant payl
   await bridge.searchIssues({ jql: 'project = MIUI', startAt: 0, maxResults: 20 });
   await bridge.getIssue('MIUI-100');
   await bridge.addComment('MIUI-100', 'Root cause confirmed');
+  await bridge.listWorkspaces();
+  await bridge.getEditorPreferences();
+  await bridge.setEditorPreferences({ defaultEditorWorkspace: '/data/jira', clickIssueOpensEditor: false });
   await bridge.openInEditorTab('MIUI-100');
+  await bridge.openInEditorTab({ issueKey: 'MIUI-100', workspaceTarget: 'workspace:local' });
+  await bridge.openInEditorTab('MIUI-100', '/data/jira');
   await bridge.getEditorContext('{"schema":"xiaomi-jira/v1"}');
   await bridge.downloadAttachment('MIUI-100', 'att-1', true);
   await bridge.saveAttachmentAs('dl-1', '/tmp/crash.log');
@@ -106,7 +114,12 @@ test('createOrcaBridge invokes all 16 RPC endpoints with contract-compliant payl
     ['jira.searchIssues', { jql: 'project = MIUI', startAt: 0, maxResults: 20 }],
     ['jira.getIssue', { issueKey: 'MIUI-100' }],
     ['jira.addComment', { issueKey: 'MIUI-100', body: 'Root cause confirmed' }],
+    ['workspace.listWorkspaces', undefined],
+    ['workspace.getEditorPreferences', undefined],
+    ['workspace.setEditorPreferences', { defaultEditorWorkspace: '/data/jira', clickIssueOpensEditor: false }],
     ['jira.openInEditorTab', { issueKey: 'MIUI-100' }],
+    ['jira.openInEditorTab', { issueKey: 'MIUI-100', workspaceTarget: 'workspace:local' }],
+    ['jira.openInEditorTab', { issueKey: 'MIUI-100', workspaceTarget: '/data/jira' }],
     ['jira.getEditorContext', { content: '{"schema":"xiaomi-jira/v1"}' }],
     ['attachment.download', { issueKey: 'MIUI-100', attachmentId: 'att-1', confirmed: true }],
     ['attachment.saveAs', { downloadId: 'dl-1', destination: '/tmp/crash.log' }],

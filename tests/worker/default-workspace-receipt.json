@@ -1,0 +1,28 @@
+{
+  "taskId": "task_4647ef31ad01",
+  "outcome": "succeeded",
+  "implementation": [
+    "Added defaultEditorWorkspace and clickIssueOpensEditor manifest settings with requested defaults and Chinese descriptions.",
+    "Added workspace.listWorkspaces, workspace.getEditorPreferences and workspace.setEditorPreferences RPCs; storage overrides each field independently with settings fallback.",
+    "jira.openInEditorTab accepts workspaceTarget and returns ok, workspacePath, workspaceId or error.",
+    "Workspace selection uses explicit target, stored/settings default, then active context; ID, canonical local path and unique name are supported.",
+    "Unregistered absolute directories are created and registered via execFile with resolved Orca CLI and repo add --path <canonical path> --kind folder --json, then re-read from workspace.list.",
+    "Pointer writes and editor.open work in non-Git folders; ambiguous names, controls, empty explicit targets, unknown relative targets and remote workspaces are rejected."
+  ],
+  "validation": {
+    "npm run typecheck": "passed",
+    "npm run build:worker": "passed",
+    "npm test": {"passed": 70, "failed": 0, "skipped": 0},
+    "orca plugin validate . --json": {"valid": true, "errors": []},
+    "git diff --check": "passed"
+  },
+  "scope": {
+    "filesModifiedByWorker": ["orca-plugin.json", "src/shared/contracts.ts", "src/worker/editor.ts", "src/worker/main.ts", "src/worker/workspace.ts", "tests/worker/editor-workspace.test.mjs", "tests/worker/default-workspace-receipt.json", "worker/main.mjs"],
+    "commitCreated": false,
+    "note": "README.md and docs/SETUP.md were changed concurrently by another participant; this worker did not edit them or package-lock.json. UI integration is outside this backend task."
+  },
+  "limitations": [
+    "Automatic folder registration was verified using an injected CLI runner and mocked workspace.list rather than adding a real project to the user's Orca instance.",
+    "A truncated workspace list is rejected for name resolution or unmatched targets rather than risking ambiguous selection."
+  ]
+}

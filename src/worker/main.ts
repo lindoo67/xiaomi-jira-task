@@ -8,6 +8,7 @@ import { JiraClient, issueKey } from './jira/client.js';
 import { downloadAttachment, privateDirectory, saveAs } from './attachments/download.js';
 import { BotBridge } from './bots/bridge.js';
 import { editorContext, openEditor } from './editor.js';
+import { EditorPreferenceStore, listWorkspaces } from './workspace.js';
 export const defaults: TransportSettings={jiraUrl:'',casUrl:'https://cas.mioffice.cn',authMode:'cas_and_pat',casAppId:'',casUsername:'',defaultJql:'assignee = currentUser() ORDER BY updated DESC',proxyUrl:'',attachmentAutoConfirmMb:20,insecureSkipTlsVerify:false};
 let shutdown: (()=>Promise<void>)|undefined;
 export async function activate(host: WorkerHost) {
@@ -16,6 +17,7 @@ export async function activate(host: WorkerHost) {
  const credentials=new CredentialStore(host); const bots=new BotBridge(host,join(root,'jobs')); await bots.init();
  const registrations: Disposable[]=[]; let client: JiraClient|undefined; let fingerprint='';
  const downloads=new Map<string,DownloadedAttachment>();
+ const editorPreferences=new EditorPreferenceStore(host);
  const stored=await host.storage.get('downloads'); if (Array.isArray(stored)) for (const d of stored) downloads.set(d.id,d);
  async function settings(): Promise<TransportSettings> {const s={...defaults,...await host.settings.get() as Partial<TransportSettings>};if (!['cas_only','pat_only','cas_and_pat'].includes(s.authMode)) throw new Error('Invalid authentication mode');return s;}
  async function jira() {const s=await settings(),c=await credentials.read(),key=JSON.stringify([s,c]);if (!client||fingerprint!==key) {await client?.transport.close();client=new JiraClient(new AuthTransport(s,c));fingerprint=key;}return client;}
@@ -27,7 +29,10 @@ export async function activate(host: WorkerHost) {
   'jira.searchIssues':async(input,signal)=>(await jira()).search(input?.jql??(await settings()).defaultJql,input?.startAt,input?.maxResults,signal),
   'jira.getIssue':async(input,signal)=>(await jira()).issue(input.issueKey,signal),
   'jira.addComment':async(input,signal)=>(await jira()).comment(input.issueKey,input.body,signal),
-  'jira.openInEditorTab':async input=>openEditor(host,issueKey(input.issueKey),(await settings()).jiraUrl),
+  'workspace.listWorkspaces':async()=>listWorkspaces(host),
+  'workspace.getEditorPreferences':async()=>editorPreferences.get(),
+  'workspace.setEditorPreferences':async input=>editorPreferences.set(input),
+  'jira.openInEditorTab':async(input,signal)=>openEditor(host,input.issueKey,(await settings()).jiraUrl,input.workspaceTarget??((await editorPreferences.get()).defaultEditorWorkspace||undefined),signal),
   'jira.getEditorContext':async input=>editorContext(input.content,(await settings()).jiraUrl),
   'attachment.download':async(input,signal)=>{
    const j=await jira(),issue=await j.issue(input.issueKey,signal),a=issue.fields.attachment?.find(a=>a.id===input.attachmentId);
@@ -46,7 +51,7 @@ export async function activate(host: WorkerHost) {
   'bots.listJobs':async input=>bots.listJobs(input?.issueKey),
   'bots.openChat':async input=>bots.openChat(input.jobId),
  };
- for (const [name,handler] of Object.entries(methods)) registrations.push(host.panels.handle(name,(input,{signal})=>(handler as (i: unknown,s: AbortSignal)=>unknown)(input,signal)));
+ for (const [name,handler] of Object.entries(methods)) registrations.push(host.panels.handle(name,(input,context)=>(handler as (i: unknown,s?: AbortSignal)=>unknown)(input,context?.signal)));
  shutdown=async()=>{registrations.forEach(d=>d.dispose());bots.dispose();await client?.transport.close();};
 }
 export default activate;
