@@ -256,6 +256,83 @@ export function mountJiraApp({
     return bar;
   }
 
+  function renderEditorPreferences(state) {
+    const section = createEl(doc, 'section', 'settings-summary-box');
+    section.appendChild(createEl(doc, 'h3', 'field-label', '大屏 Editor 偏好设置'));
+    const draft = state.editorPreferenceDraft;
+    const disabled = state.editorPreferencesLoading || state.editorPreferencesSaving;
+    const label = createEl(doc, 'label', 'field-label', '默认大屏工作区');
+    label.htmlFor = 'editor-workspace';
+    section.appendChild(label);
+    const select = createEl(doc, 'select', 'input');
+    select.id = 'editor-workspace';
+    select.dataset.focus = 'editor-workspace';
+    select.disabled = disabled;
+    const addOption = (value, text) => {
+      const option = createEl(doc, 'option', '', text);
+      option.value = value;
+      select.appendChild(option);
+    };
+    addOption('', '跟随当前激活工作区（默认）');
+    for (const workspace of state.workspaces) {
+      addOption(workspace.id, `${workspace.name}${workspace.isActive ? '（当前）' : ''} · ${workspace.path}`);
+    }
+    if (draft.workspaceSelection && draft.workspaceSelection !== '__custom__'
+      && !state.workspaces.some((workspace) => workspace.id === draft.workspaceSelection)) {
+      addOption(draft.workspaceSelection, `已保存的工作区：${draft.workspaceSelection}`);
+    }
+    addOption('__custom__', '自定义本地目录路径…');
+    select.value = draft.workspaceSelection;
+    select.addEventListener('change', () => {
+      store.updateEditorPreferenceDraft({ workspaceSelection: select.value });
+    });
+    section.appendChild(select);
+    if (draft.workspaceSelection === '__custom__') {
+      const pathLabel = createEl(doc, 'label', 'field-label', '本地目录绝对路径');
+      pathLabel.htmlFor = 'editor-workspace-path';
+      section.appendChild(pathLabel);
+      const input = createEl(doc, 'input', 'input');
+      input.id = 'editor-workspace-path';
+      input.dataset.focus = 'editor-workspace-path';
+      input.type = 'text';
+      input.placeholder = '/data/LinDoo/jira-views';
+      input.value = draft.customPath;
+      input.disabled = disabled;
+      input.addEventListener('input', () => {
+        store.updateEditorPreferenceDraft({ customPath: input.value }, { silent: true });
+      });
+      section.appendChild(input);
+    }
+    const clickLabel = createEl(doc, 'label', 'checkbox-label');
+    const checkbox = createEl(doc, 'input');
+    checkbox.type = 'checkbox';
+    checkbox.dataset.focus = 'click-issue-opens-editor';
+    checkbox.checked = draft.clickIssueOpensEditor;
+    checkbox.disabled = disabled;
+    checkbox.addEventListener('change', () => {
+      store.updateEditorPreferenceDraft({ clickIssueOpensEditor: checkbox.checked });
+    });
+    clickLabel.appendChild(checkbox);
+    clickLabel.appendChild(doc.createTextNode('点击列表项直接打开中间 Editor Tab'));
+    section.appendChild(clickLabel);
+    if (state.editorPreferencesLoading) section.appendChild(createEl(doc, 'p', 'field-hint', '正在读取大屏偏好…'));
+    if (state.workspacesError) section.appendChild(createEl(doc, 'p', 'field-hint', state.workspacesError));
+    if (state.editorPreferencesError) {
+      const error = createEl(doc, 'p', 'field-hint', state.editorPreferencesError);
+      error.setAttribute('role', 'alert');
+      section.appendChild(error);
+    }
+    section.appendChild(createButton(doc, {
+      label: state.editorPreferencesSaving ? '保存中…' : '保存大屏偏好',
+      icon: 'save',
+      className: 'btn btn-primary',
+      focusKey: 'save-editor-preferences',
+      disabled,
+      onClick: () => void store.saveEditorPreferences(),
+    }));
+    return section;
+  }
+
   function renderAuthDrawer(state) {
     if (!state.drawerOpen) return null;
     const backdrop = createEl(doc, 'div', 'drawer-backdrop');
@@ -321,6 +398,7 @@ export function mountJiraApp({
     settingHint.style.margin = '4px 0 0';
     summaryBox.appendChild(settingHint);
     body.appendChild(summaryBox);
+    body.appendChild(renderEditorPreferences(state));
 
     // 2. Stored Secret Presence Badges (never echo plaintext)
     const status = state.authStatus;

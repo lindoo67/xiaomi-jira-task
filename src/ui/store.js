@@ -6,6 +6,7 @@
 
 import {
   DEFAULT_SETTINGS,
+  DEFAULT_EDITOR_PREFERENCES,
   JQL_PRESETS,
   classifyAuthError,
   formatAuthModeLabel,
@@ -45,6 +46,10 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
   let editorDocSeq = 0;
   let lastEditorRawContent = null;
   let focusCommentRequested = false;
+  let preferencesSeq = 0;
+  let preferenceDraftDirty = false;
+  let editorOpenSeq = 0;
+  let editorOpenController = null;
 
   // Per-issue isolated draft & in-flight state maps so switching issues during
   // pending RPCs never leaks drafts, loading locks, progress, or mutations across issues.
@@ -63,6 +68,13 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
 
     // Settings & Auth Drawer
     drawerOpen: false,
+    editorPreferences: { ...DEFAULT_EDITOR_PREFERENCES },
+    editorPreferenceDraft: { workspaceSelection: '', customPath: '', clickIssueOpensEditor: true },
+    workspaces: [],
+    editorPreferencesLoading: false,
+    editorPreferencesSaving: false,
+    editorPreferencesError: '',
+    workspacesError: '',
     settings: { ...DEFAULT_SETTINGS },
     authStatus: null,
     // 'loading' | 'unconfigured' | 'configured' | 'connected' | 'expired'
@@ -244,6 +256,81 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
     }
   }
 
+  function resetEditorPreferenceDraft() {
+    const target = state.editorPreferences.defaultEditorWorkspace;
+    state.editorPreferenceDraft = {
+      workspaceSelection: isAbsoluteFilePath(target) ? '__custom__' : target,
+      customPath: isAbsoluteFilePath(target) ? target : '',
+      clickIssueOpensEditor: state.editorPreferences.clickIssueOpensEditor,
+    };
+    preferenceDraftDirty = false;
+  }
+
+  async function loadEditorPreferences() {
+    const seq = ++preferencesSeq;
+    state.editorPreferencesLoading = true;
+    state.editorPreferencesError = '';
+    state.workspacesError = '';
+    emit();
+    const [preferences, workspaces] = await Promise.allSettled([
+      Promise.resolve().then(() => bridge.getEditorPreferences()),
+      Promise.resolve().then(() => bridge.listWorkspaces()),
+    ]);
+    if (seq !== preferencesSeq) return;
+    if (preferences.status === 'fulfilled') {
+      state.editorPreferences = { ...DEFAULT_EDITOR_PREFERENCES, ...preferences.value };
+      if (!preferenceDraftDirty) resetEditorPreferenceDraft();
+    } else {
+      state.editorPreferencesError = '读取大屏偏好失败，请重新打开设置重试。';
+    }
+    if (workspaces.status === 'fulfilled') {
+      state.workspaces = Array.isArray(workspaces.value?.workspaces) ? workspaces.value.workspaces : [];
+    } else {
+      state.workspacesError = '工作区列表读取失败，仍可填写自定义本地目录。';
+    }
+    state.editorPreferencesLoading = false;
+    emit();
+  }
+
+  function updateEditorPreferenceDraft(patch, options = {}) {
+    if (state.editorPreferencesSaving) return;
+    Object.assign(state.editorPreferenceDraft, patch);
+    preferenceDraftDirty = true;
+    state.editorPreferencesError = '';
+    if (!options.silent) emit();
+  }
+
+  async function saveEditorPreferences() {
+    if (state.editorPreferencesSaving || state.editorPreferencesLoading) return null;
+    const draft = state.editorPreferenceDraft;
+    const target = draft.workspaceSelection === '__custom__' ? draft.customPath.trim() : draft.workspaceSelection;
+    if (draft.workspaceSelection === '__custom__' && !isAbsoluteFilePath(target)) {
+      state.editorPreferencesError = '请输入本地目录的绝对路径，例如 /data/LinDoo/jira-views。';
+      emit();
+      return null;
+    }
+    ++preferencesSeq;
+    state.editorPreferencesSaving = true;
+    state.editorPreferencesError = '';
+    emit();
+    try {
+      const saved = await bridge.setEditorPreferences({
+        defaultEditorWorkspace: target,
+        clickIssueOpensEditor: draft.clickIssueOpensEditor,
+      });
+      state.editorPreferences = { ...DEFAULT_EDITOR_PREFERENCES, ...saved };
+      resetEditorPreferenceDraft();
+      setToast('success', '大屏 Editor 偏好已保存');
+      return saved;
+    } catch (error) {
+      state.editorPreferencesError = error instanceof Error ? error.message : String(error);
+      return null;
+    } finally {
+      state.editorPreferencesSaving = false;
+      emit();
+    }
+  }
+
   async function searchIssues(overrides = {}) {
     if (typeof overrides.startAt === 'number') {
       state.startAt = Math.max(0, overrides.startAt);
@@ -332,6 +419,9 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
     }
     const targetIssueKey = String(issueKey);
     const isNewIssue = state.activeIssueKey !== targetIssueKey;
+    if (isNewIssue) cancelEditorOpen();
+    const autoOpenEditor = state.mode === 'panel' && state.editorPreferences.clickIssueOpensEditor
+      && (state.view === 'list' || isNewIssue);
     state.view = 'detail';
     state.activeIssueKey = targetIssueKey;
     state.detailLoading = true;
@@ -354,6 +444,11 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
 
     const seq = ++detailSeq;
     emit();
+
+    if (autoOpenEditor) {
+      // Capture the row's key; background failures must never interrupt sidebar reading.
+      void requestEditorOpen(targetIssueKey, { silent: true });
+    }
 
     try {
       const [issue, jobs] = await Promise.all([
@@ -401,6 +496,7 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
   }
 
   async function loadEditorDocument(docSnapshot) {
+    cancelEditorOpen();
     const docSeq = ++editorDocSeq;
     // Invalidate any in-flight `openIssue` started by a previous document snapshot
     detailSeq += 1;
@@ -485,7 +581,10 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
     }
 
     try {
-      const { settings, status } = await refreshSettingsAndAuth();
+      const [{ settings, status }] = await Promise.all([
+        refreshSettingsAndAuth(),
+        loadEditorPreferences(),
+      ]);
       state.jql = settings.defaultJql || DEFAULT_SETTINGS.defaultJql;
       state.activePreset = matchPresetId(state.jql);
       state.initialized = true;
@@ -516,6 +615,10 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
 
   function setDrawerOpen(open) {
     state.drawerOpen = Boolean(open);
+    if (open && !state.editorPreferencesSaving) {
+      resetEditorPreferenceDraft();
+      void loadEditorPreferences();
+    }
     emit();
   }
 
@@ -716,6 +819,7 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
 
   function backToList() {
     if (state.mode !== 'panel') return;
+    cancelEditorOpen();
     state.view = 'list';
     state.detailError = '';
     state.confirmDialog = null;
@@ -725,17 +829,44 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
 
   // --- Detail & Attachment Actions ---
 
-  async function openInEditorTab() {
-    const targetIssueKey = state.activeIssueKey;
+  function cancelEditorOpen() {
+    ++editorOpenSeq;
+    editorOpenController?.abort();
+    editorOpenController = null;
+  }
+
+  async function requestEditorOpen(targetIssueKey, { silent = false } = {}) {
     if (!targetIssueKey) return null;
+    cancelEditorOpen();
+    const seq = editorOpenSeq;
+    const detailRequestSeq = detailSeq;
+    const controller = new AbortController();
+    editorOpenController = controller;
+    const isCurrent = () => seq === editorOpenSeq && !controller.signal.aborted
+      && detailRequestSeq === detailSeq && isViewingDetailIssue(targetIssueKey);
     try {
-      const res = await bridge.openInEditorTab(targetIssueKey);
-      setToast('success', `已在 Editor 标签页打开 ${targetIssueKey}`);
+      // The generic bridge request forwards the AbortSignal without cloning it into RPC data.
+      const res = await bridge.request('jira.openInEditorTab', { issueKey: targetIssueKey }, { signal: controller.signal });
+      if (!isCurrent()) return null;
+      if (res?.ok !== true) {
+        throw new Error(res?.error || '打开大屏标签页失败，未收到成功确认。');
+      }
+      if (!silent) {
+        setToast('success', `已在 Editor 标签页打开 ${targetIssueKey}`);
+      }
       return res;
     } catch (error) {
-      setToast('error', handleRpcError(error, '打开大屏标签页失败'));
+      if (!silent && isCurrent()) {
+        setToast('error', handleRpcError(error, '打开大屏标签页失败'));
+      }
       return null;
+    } finally {
+      if (editorOpenController === controller) editorOpenController = null;
     }
+  }
+
+  async function openInEditorTab() {
+    return requestEditorOpen(state.activeIssueKey);
   }
 
   async function openIssueInBrowser() {
@@ -1290,6 +1421,7 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
   }
 
   function dispose() {
+    cancelEditorOpen();
     while (disposables.length > 0) {
       try {
         disposables.pop()?.dispose();
@@ -1314,6 +1446,9 @@ export function createJiraStore({ bridge, mode = 'panel' }) {
     saveCredentials,
     testConnection,
     clearCredentials,
+    loadEditorPreferences,
+    updateEditorPreferenceDraft,
+    saveEditorPreferences,
 
     // List
     selectPreset,

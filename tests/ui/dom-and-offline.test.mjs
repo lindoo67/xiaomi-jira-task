@@ -285,6 +285,61 @@ test('DOM view mounting: Panel vs Custom Editor dual-column layout, masked auth 
   editorApp.dispose();
 });
 
+test('Editor preference drawer lists workspaces, toggles custom path and saves preferences without losing input on rerender', async () => {
+  const { doc, root } = createFakeDom();
+  const calls = [];
+  let preferences = { defaultEditorWorkspace: 'local-1', clickIssueOpensEditor: true };
+  const bridge = createOrcaBridge({
+    settings: { get: async () => ({}) },
+    plugin: {
+      on: () => ({ dispose() {} }),
+      async request(method, params) {
+        calls.push([method, params]);
+        if (method === 'auth.getStatus') return { configured: false };
+        if (method === 'bots.list') return [];
+        if (method === 'workspace.listWorkspaces') return { workspaces: [{ id: 'local-1', name: '工作区一', path: '/data/one', isActive: true }] };
+        if (method === 'workspace.getEditorPreferences') return { ...preferences };
+        if (method === 'workspace.setEditorPreferences') {
+          preferences = { ...params };
+          return preferences;
+        }
+        throw new Error(`Unexpected RPC: ${method}`);
+      },
+    },
+  });
+  const app = mountJiraApp({ root, document: doc, bridge, mode: 'panel' });
+  await app.ready;
+  app.store.setDrawerOpen(true);
+  await new Promise(setImmediate);
+  const find = (key) => root.querySelector(`[data-focus="${key}"]`);
+  assert.match(root.textContent, /大屏 Editor 偏好设置/);
+  assert.match(find('editor-workspace').textContent, /跟随当前激活工作区（默认）.*工作区一.*自定义本地目录路径/);
+  assert.equal(find('editor-workspace').value, 'local-1');
+  assert.equal(find('editor-workspace-path'), null);
+  const select = find('editor-workspace');
+  select.value = '__custom__';
+  select.dispatch('change');
+  const input = find('editor-workspace-path');
+  input.value = '/data/LinDoo/jira-views';
+  input.dispatch('input');
+  const checkbox = find('click-issue-opens-editor');
+  checkbox.checked = false;
+  checkbox.dispatch('change');
+  assert.equal(find('editor-workspace-path').value, '/data/LinDoo/jira-views');
+  find('save-editor-preferences').dispatch('click');
+  await new Promise(setImmediate);
+  assert.deepEqual(calls.find(([method]) => method === 'workspace.setEditorPreferences'), [
+    'workspace.setEditorPreferences', { defaultEditorWorkspace: '/data/LinDoo/jira-views', clickIssueOpensEditor: false },
+  ]);
+  app.store.setDrawerOpen(false);
+  app.store.setDrawerOpen(true);
+  await new Promise(setImmediate);
+  assert.equal(find('editor-workspace').value, '__custom__');
+  assert.equal(find('editor-workspace-path').value, '/data/LinDoo/jira-views');
+  assert.equal(find('click-issue-opens-editor').checked, false);
+  app.dispose();
+});
+
 test('Offline self-containment: zero external CDN links, zero innerHTML, and all referenced assets exist locally', async () => {
   const uiFiles = [
     'panel/index.html',

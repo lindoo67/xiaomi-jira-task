@@ -110,6 +110,20 @@
         "description": "Only enable explicitly for a trusted internal gateway with an untrusted certificate.",
         "type": "boolean",
         "default": false
+      },
+      {
+        "key": "defaultEditorWorkspace",
+        "type": "string",
+        "default": "",
+        "title": "默认大屏工作区",
+        "description": "可填工作区 ID、名称或本地绝对目录路径（非 Orca 项目目录将自动注册为 Folder 工作区）；留空则使用当前激活工作区"
+      },
+      {
+        "key": "clickIssueOpensEditor",
+        "type": "boolean",
+        "default": true,
+        "title": "点击列表项直接打开 Editor Tab",
+        "description": "在侧边栏点击 Jira 单时自动在中间 Editor Tab 打开大屏视图"
       }
     ]
   }

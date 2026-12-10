@@ -178,13 +178,16 @@ orca plugin types .
 | `proxyUrl` | string | （空） | 出网代理，如 `http://proxy.corp:8080`；留空直连 |
 | `attachmentAutoConfirmMb` | number | `20` | 附件自动确认阈值（MB）。超过该值的附件需要二次确认才下载；`0` 表示全部都要确认 |
 | `insecureSkipTlsVerify` | boolean | `false` | 跳过 TLS 证书校验（等价于 `rejectUnauthorized: false`）。**默认开启证书校验**；仅当 Jira / CAS 走自签或不受信网关证书、且该链路完全在你的信任边界内时，才显式打开 |
+| `defaultEditorWorkspace` | string | （空） | 默认大屏工作区：可填工作区 ID、工作区名称或本地绝对目录路径。填未注册的本地绝对目录时，插件会自动创建该目录并注册为 Orca Folder 工作区（无需 Git 仓库）；留空 = 使用当前激活的工作区。抽屉里保存的偏好会覆盖这里的取值 |
+| `clickIssueOpensEditor` | boolean | `true` | 在侧边栏点击 Jira 单时是否直接打开中间的 Editor Tab。关闭后点击只展开详情，仍可用详情页的「在 Editor 标签页大屏打开」按钮进入大屏 |
 
 参数之间的关系：
 
 - `cas_and_pat` / `cas_only` 需要 `casAppId` + `casUsername` + 插件内的 CAS 密码与 `app_key`；
 - `pat_only` 只需要插件内的 PAT，不触发 CAS 登录；
 - `jiraUrl` 与 `casUrl` 必须不同源，否则插件拒绝启动（避免把 PAT 发给 CAS）；
-- `insecureSkipTlsVerify` 与认证模式无关：打开后，Jira 与 CAS 的请求都不再校验证书（直连与走代理时都一样）。
+- `insecureSkipTlsVerify` 与认证模式无关：打开后，Jira 与 CAS 的请求都不再校验证书（直连与走代理时都一样）；
+- `defaultEditorWorkspace` 与 `clickIssueOpensEditor` 一起决定「大屏开在哪、怎么进」：前者为空时回落到当前激活工作区，后者关闭时点击列表项不再自动开 Tab。两者都可以在「连接与凭证」抽屉里直接改，抽屉里保存的值存在插件自己的 storage 里，**会覆盖**原生 Plugin Settings 的同名参数，详见 [3.7](#37-默认大屏工作区与点击直开)。
 
 ### 3.2 插件内加密凭证
 
@@ -281,15 +284,72 @@ Orca 的 secrets 用操作系统密钥环加密。Linux 上由 Electron 的 `saf
 | Bot 提示词与作业 | `~/.cache/orca/plugins/xiaomi-jira-task/jobs/` |
 | `.xiaomi-jira` 指针 | 工作区的 `.orca/jira-views/<KEY>.xiaomi-jira`（已写进 Git `info/exclude`） |
 
+### 3.7 默认大屏工作区与点击直开
+
+`.xiaomi-jira` 大屏 Editor 的指针文件必须写进一个**本地工作区**。插件按下表决定大屏工作区：
+
+| `defaultEditorWorkspace` 的取值 | 实际使用的目录 | 说明 |
+| --- | --- | --- |
+| （空，默认） | 当前激活工作区的路径 | 没有配置时跟随 Orca 当前窗口打开的工作区 |
+| 已注册工作区的 ID | 该工作区的路径 | 按 ID 精确匹配（抽屉里下拉选择时保存的就是 ID） |
+| 已注册工作区的绝对路径 | 该工作区的路径 | 与已注册工作区的路径做规范化（realpath）后比对 |
+| 已注册工作区的名称 | 该工作区的路径 | 按名称匹配；重名时报错 |
+| 本地绝对目录路径 | 该目录的路径 | 目录不存在时**自动创建**并注册为 Orca Folder 工作区（不要求是 Git 仓库） |
+
+匹配顺序：工作区 ID → 绝对路径与已注册工作区路径比对 → 工作区名称。
+
+规则细节：
+
+- 指定未注册的本地绝对目录时，插件会先递归创建该目录，再执行 `orca repo add --kind folder` 把它注册成 Orca Folder 工作区（不要求是 Git 仓库），最后在新工作区里写指针文件；
+- **匹配或注册失败时直接报错，不会静默回退到当前激活工作区**：只有完全不指定目标（取值为空）时才会用当前激活工作区；
+- 注册出来的目录是普通文件夹工作区，没有 Git 仓库也就没有 `info/exclude` 可写——这不影响大屏使用（Git 相关处理只在 Git 工作区里做）；
+- 非本地工作区（例如 SSH 主机上的工作区）不能作为大屏工作区，插件会拒绝并提示改用本地目录；
+- 大屏工作区只影响 `.xiaomi-jira` 指针文件的落点，不改变 Jira、附件下载与 Bot 分析的行为。
+
+失败时会在大屏里直接报出错误（不会打开错误的 Tab）：
+
+| 报错 | 原因 |
+| --- | --- |
+| `Workspace target not found; use an ID, unique name or absolute directory path` | 目标既不是已注册工作区的 ID / 名称，也不是本地绝对目录路径 |
+| `Workspace target is not unique` | 工作区名称重名，无法确定唯一目标 |
+| `Workspace list is truncated; cannot identify target` | 工作区列表被截断，无法按名称匹配，请改用 ID 或绝对路径 |
+| `Orca refused folder workspace registration` | Orca 拒绝了目录注册（例如路径不可写） |
+| `Registered folder workspace is not available` | 目录已注册，但注册后的工作区没出现在列表里 |
+| `Editor pointers require a local workspace` | 目标工作区不是本地工作区 |
+
+`clickIssueOpensEditor` 决定侧边栏点击 Jira 单的行为：
+
+| 取值 | 侧边栏点击 Jira 单 | 进入大屏的方式 |
+| --- | --- | --- |
+| `true`（默认） | 直接打开中间的 Editor Tab | 自动打开，不用再点按钮 |
+| `false` | 只在侧边栏展开 Issue 详情 | 详情页的「在 Editor 标签页大屏打开」按钮 |
+
+两个参数都能在**「连接与凭证」抽屉**里直接改（面板右上角的盾牌按钮 → 「大屏 Editor 偏好设置」），不必翻 Orca 设置页：
+
+- 「默认大屏工作区」下拉框：先是「跟随当前激活工作区（默认）」，然后是 Orca 已注册的本地工作区（显示为 `名称（当前）· 路径`），最后是「自定义本地目录路径…」；选中工作区时保存的是它的 **ID**；若已保存的目标已不在工作区列表里，下拉框会多出一条「已保存的工作区：…」；
+- 选「自定义本地目录路径…」后会出现「本地目录绝对路径」输入框，必须填绝对路径（否则提示「请输入本地目录的绝对路径，例如 /data/LinDoo/jira-views。」）；
+- 复选框「点击列表项直接打开中间 Editor Tab」对应 `clickIssueOpensEditor`；
+- 点「保存大屏偏好」后写入的是**插件自己的 storage**（键 `editorPreferences`，能力 `storage:own`），**不会回写 Orca 原生的 Plugin Settings 表单**。
+
+生效优先级（`workspace.getEditorPreferences` 的读取顺序）：
+
+| 优先级 | 来源 | 说明 |
+| --- | --- | --- |
+| 1 | 插件 storage 的 `editorPreferences` | 抽屉里保存过的值，**覆盖**原生设置 |
+| 2 | Plugin Settings 的 `defaultEditorWorkspace` / `clickIssueOpensEditor` | 原生设置面板里的取值，只在没有 storage 覆盖时生效 |
+| 3 | 内置默认值 | 空工作区（跟随当前激活工作区）+ `clickIssueOpensEditor: true` |
+
+也就是说：一旦在抽屉里保存过，原生 Plugin Settings 里改同名参数**不会生效**。想把控制权交回原生设置，把抽屉里的下拉框选回「跟随当前激活工作区（默认）」并保存（storage 里会被写成空串，等于回到跟随当前激活工作区）；要让原生设置里的其他取值重新生效，则需要清掉这份 storage 覆盖（插件没有提供删除入口，需在 Orca 侧清除该插件的 storage 或重装插件）。
+
 ---
 
 ## 4. 使用流程
 
-1. **配置**：设置里填 `jiraUrl` / `casUrl` / `authMode` / `casAppId` / `casUsername` / `defaultJql`；
+1. **配置**：设置里填 `jiraUrl` / `casUrl` / `authMode` / `casAppId` / `casUsername` / `defaultJql`；默认大屏工作区可以在「连接与凭证」抽屉里下拉选择或填自定义目录（抽屉里保存的值会覆盖原生设置），也可以只填 `defaultEditorWorkspace`；
 2. **凭证**：面板里填 PAT、CAS 密码、`app_key`，点「保存」→ 状态区显示 `encrypted` 或 `memory`；点「测试连接」验证；
 3. **查询**：面板顶部输入 JQL（默认取 `defaultJql`），列表分页展示；
-4. **详情**：点击列表项进入详情（摘要 / 描述 / 评论 / 附件）；
-5. **大屏**：点「在大屏打开」，Orca 新开一个 `.xiaomi-jira` 编辑器 Tab；
+4. **详情**：点击列表项进入详情（摘要 / 描述 / 评论 / 附件）；`clickIssueOpensEditor` 为 `true`（默认）时，点击列表项直接打开中间的 Editor Tab；
+5. **大屏**：默认在「默认大屏工作区」里打开 `.xiaomi-jira` 编辑器 Tab（`defaultEditorWorkspace` 留空时用当前激活的工作区）；也可以在详情页点「在 Editor 标签页大屏打开」；
 6. **附件**：详情里点下载，进度实时回传；超过 `attachmentAutoConfirmMb` 的附件需要二次确认；下载完可以「另存为」到任意绝对路径；
 7. **Bot 分析**：选一个 Orca Bot，点「交给 Orca Bot 分析」，Worker 投递并轮询状态；
 8. **回填**：分析结论回填成评论草稿，确认无误后点「发表评论」写回 Jira。
@@ -310,7 +370,10 @@ Orca 的 secrets 用操作系统密钥环加密。Linux 上由 Electron 的 `saf
 | `Attachment returned login HTML` | 附件下载被 SSO 登录页拦截 | 检查 CAS 会话是否建立 |
 | `ATTACHMENT_CONFIRM_REQUIRED` | 附件超过自动确认阈值 | 确认后再点一次；或调大 `attachmentAutoConfirmMb` |
 | `Orca CLI request failed; check the Bot chat before retrying` | Bot 投递失败（CLI 不可用或 Bot 不存在） | 先在终端跑 `orca bot list`；确认 Bot 名正确 |
-| `Cannot identify current workspace` | 当前窗口没有可识别的 Git 工作区 | 先打开一个工作区文件夹再操作 |
+| `Cannot identify current workspace` | 当前窗口没有可识别的 Git 工作区 | 先打开一个工作区文件夹再操作；或在「连接与凭证」抽屉里显式指定默认大屏工作区 |
+| 默认大屏工作区打不开，报 `Workspace target not found` / `Orca refused folder workspace registration` | 目标既不是已注册工作区的 ID / 名称，也不是可写的本地绝对目录 | 改成存在的本地绝对目录（会自动创建并注册为 Orca Folder 工作区），或在下拉框里选已注册的工作区，或留空跟随当前激活工作区 |
+| 在 Orca 设置里改了 `defaultEditorWorkspace`，大屏却没跟着变 | 抽屉里保存过偏好，插件 storage 里的值覆盖了原生设置 | 在抽屉里重新选择并保存；或清掉该插件的 storage 覆盖后改原生设置（详见 [3.7](#37-默认大屏工作区与点击直开)） |
+| 点击 Jira 单没有自动打开大屏 Tab | `clickIssueOpensEditor` 被关掉了 | 把它改回 `true`，或用详情页的「在 Editor 标签页大屏打开」按钮进入大屏 |
 
 ---
 

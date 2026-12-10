@@ -1211,6 +1211,17 @@ button:disabled {
   gap: 6px;
 }
 
+.checkbox-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.checkbox-label input {
+  flex-shrink: 0;
+}
+
 .summary-kv {
   display: flex;
   justify-content: space-between;

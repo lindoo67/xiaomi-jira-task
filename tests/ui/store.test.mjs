@@ -97,7 +97,7 @@ function createMockHost(overrides = {}) {
               created: '2026-12-10T18:00:00.000+0800',
             };
           case 'jira.openInEditorTab':
-            return { path: '/workspace/.orca/jira-views/MIUI-4021.xiaomi-jira' };
+            return { ok: true, workspacePath: '/workspace' };
           case 'jira.getEditorContext': {
             const parsed = typeof params.content === 'string' ? JSON.parse(params.content) : params.content;
             if (parsed.jiraUrl !== 'https://jira.example.com') {

@@ -22429,30 +22429,95 @@ var BotBridge = class {
 };
 
 // src/worker/editor.ts
-import { mkdir as mkdir3, readFile, writeFile as writeFile2, lstat as lstat2, realpath as realpath3 } from "node:fs/promises";
+import { mkdir as mkdir3, readFile, writeFile as writeFile2, lstat as lstat2, realpath as realpath3, rm } from "node:fs/promises";
 import { execFile as execFile2 } from "node:child_process";
 import { promisify as promisify2 } from "node:util";
 import { join as join3, resolve, relative as relative2, isAbsolute as isAbsolute3 } from "node:path";
 import { randomUUID as randomUUID3 } from "node:crypto";
 import { rename } from "node:fs/promises";
+
+// src/worker/workspace.ts
+function validateWorkspaceTarget(target) {
+  if (typeof target !== "string" || !target.trim() || /[\x00-\x1f\x7f-\x9f]/.test(target)) throw new Error("Invalid workspace target");
+}
+var EditorPreferenceStore = class {
+  constructor(host) {
+    this.host = host;
+  }
+  write = Promise.resolve();
+  async get() {
+    await this.write;
+    return this.read();
+  }
+  async read() {
+    const settings = await this.host.settings.get();
+    const stored = await this.host.storage.get("editorPreferences");
+    return {
+      defaultEditorWorkspace: stored?.defaultEditorWorkspace ?? settings?.defaultEditorWorkspace ?? "",
+      clickIssueOpensEditor: stored?.clickIssueOpensEditor ?? settings?.clickIssueOpensEditor ?? true
+    };
+  }
+  set(input) {
+    if (!input || typeof input !== "object") return Promise.reject(new Error("Invalid editor preferences"));
+    if (input.defaultEditorWorkspace !== void 0 && input.defaultEditorWorkspace !== "") {
+      try {
+        validateWorkspaceTarget(input.defaultEditorWorkspace);
+      } catch (e) {
+        return Promise.reject(e);
+      }
+    }
+    if (input.clickIssueOpensEditor !== void 0 && typeof input.clickIssueOpensEditor !== "boolean") return Promise.reject(new Error("Invalid clickIssueOpensEditor"));
+    const patch = { ...input };
+    const operation = this.write.then(async () => {
+      const stored = await this.host.storage.get("editorPreferences");
+      const next = { ...stored };
+      if (patch.defaultEditorWorkspace !== void 0) next.defaultEditorWorkspace = patch.defaultEditorWorkspace;
+      if (patch.clickIssueOpensEditor !== void 0) next.clickIssueOpensEditor = patch.clickIssueOpensEditor;
+      await this.host.storage.set("editorPreferences", next);
+      return this.read();
+    });
+    this.write = operation.catch(() => {
+    });
+    return operation;
+  }
+};
+async function listWorkspaces(host) {
+  const list = await host.host.call("workspace.list");
+  const context = await host.host.call("workspace.readContext");
+  const candidates = list.workspaces.filter((w) => context && (context.workspaceId ? w.id === context.workspaceId : w.name === context.displayName && w.branch === context.branch));
+  const activeId = candidates.length === 1 && (context?.workspaceId || !list.truncated) ? candidates[0].id : void 0;
+  return { workspaces: list.workspaces.filter((w) => !w.hostId || w.hostId === "local").map((w) => ({ id: w.id, name: w.name, path: w.path, isActive: w.id === activeId })) };
+}
+
+// src/worker/editor.ts
 function editorContext(content, jiraUrl) {
   const data = typeof content === "string" ? JSON.parse(content) : content;
   if (data?.schema !== "xiaomi-jira/v1" || data.jiraUrl !== jiraUrl) throw new Error("Invalid or foreign Jira view");
   return { schema: "xiaomi-jira/v1", issueKey: issueKey(data.issueKey), jiraUrl };
 }
-async function writePointer(root, key, jiraUrl) {
+async function writePointer(root, key, jiraUrl, signal) {
+  signal?.throwIfAborted();
   issueKey(key);
   root = await realpath3(root);
   for (const path of [join3(root, ".orca"), join3(root, ".orca", "jira-views")]) {
+    signal?.throwIfAborted();
     await mkdir3(path, { recursive: true });
     if ((await lstat2(path)).isSymbolicLink()) throw new Error("Jira view directory must not be a symlink");
   }
   const file = join3(root, ".orca", "jira-views", key + ".xiaomi-jira");
   const temp = file + "." + randomUUID3() + ".tmp";
-  await writeFile2(temp, JSON.stringify({ schema: "xiaomi-jira/v1", issueKey: key, jiraUrl }, null, 2) + "\n", { flag: "wx" });
-  await rename(temp, file);
+  signal?.throwIfAborted();
   try {
-    const { stdout } = await promisify2(execFile2)("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: root, encoding: "utf8" });
+    await writeFile2(temp, JSON.stringify({ schema: "xiaomi-jira/v1", issueKey: key, jiraUrl }, null, 2) + "\n", { flag: "wx", signal });
+    signal?.throwIfAborted();
+    await rename(temp, file);
+  } finally {
+    await rm(temp, { force: true });
+  }
+  signal?.throwIfAborted();
+  try {
+    const { stdout } = await promisify2(execFile2)("git", ["rev-parse", "--git-path", "info/exclude"], { cwd: root, encoding: "utf8", signal });
+    signal?.throwIfAborted();
     const exclude = resolve(root, stdout.trim());
     await mkdir3(resolve(exclude, ".."), { recursive: true });
     let existing = "";
@@ -22461,24 +22526,93 @@ async function writePointer(root, key, jiraUrl) {
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
     }
+    signal?.throwIfAborted();
     if (!existing.split(/\r?\n/).includes("/.orca/jira-views/")) await writeFile2(exclude, (existing.endsWith("\n") || !existing ? "" : "\n") + "/.orca/jira-views/\n", { flag: "a" });
   } catch {
   }
+  signal?.throwIfAborted();
   return file;
 }
-async function openEditor(host, key, jiraUrl) {
+async function matchTarget(list, target, signal) {
+  signal?.throwIfAborted();
+  const local = list.workspaces.filter((w) => !w.hostId || w.hostId === "local");
+  let matches = local.filter((w) => w.id === target);
+  if (!matches.length && isAbsolute3(target)) {
+    const canonical = await realpath3(target).catch((e) => {
+      if (e.code === "ENOENT") return void 0;
+      throw e;
+    });
+    if (canonical) {
+      const paths = await Promise.all(local.map(async (w) => ({ w, path: await realpath3(w.path).catch(() => void 0) })));
+      matches = paths.filter((entry) => entry.path === canonical).map((entry) => entry.w);
+    }
+  }
+  signal?.throwIfAborted();
+  if (!matches.length) {
+    if (list.truncated) throw new Error("Workspace list is truncated; cannot identify target");
+    matches = local.filter((w) => w.name === target);
+  }
+  if (matches.length > 1) throw new Error("Workspace target is not unique");
+  return matches[0];
+}
+async function resolveWorkspace(host, target, run, signal) {
+  signal?.throwIfAborted();
+  if (target !== void 0) {
+    validateWorkspaceTarget(target);
+    let list2 = await host.host.call("workspace.list");
+    let workspace2 = await matchTarget(list2, target, signal);
+    signal?.throwIfAborted();
+    if (workspace2) return workspace2;
+    if (!isAbsolute3(target)) throw new Error("Workspace target not found; use an ID, unique name or absolute directory path");
+    const resolved = resolve(target);
+    signal?.throwIfAborted();
+    await mkdir3(resolved, { recursive: true });
+    const canonical = await realpath3(resolved);
+    const cli = await resolveCli();
+    signal?.throwIfAborted();
+    const options = { timeout: 3e4, maxBuffer: 4 * 1024 * 1024, encoding: "utf8", signal };
+    const { stdout } = await run(cli, ["repo", "add", "--path", canonical, "--kind", "folder", "--json"], options);
+    signal?.throwIfAborted();
+    let receipt;
+    try {
+      receipt = JSON.parse(stdout);
+    } catch {
+      throw new Error("Invalid Orca folder registration receipt");
+    }
+    if (receipt.ok !== true) throw new Error("Orca refused folder workspace registration");
+    list2 = await host.host.call("workspace.list");
+    workspace2 = await matchTarget(list2, canonical, signal);
+    if (!workspace2) throw new Error("Registered folder workspace is not available");
+    return workspace2;
+  }
   const context = await host.host.call("workspace.readContext");
+  signal?.throwIfAborted();
   if (!context) throw new Error("No active workspace");
   const list = await host.host.call("workspace.list");
+  signal?.throwIfAborted();
   const candidates = list.workspaces.filter((w) => context.workspaceId ? w.id === context.workspaceId : w.name === context.displayName && w.branch === context.branch);
   const workspace = candidates.length === 1 ? candidates[0] : void 0;
   if (!workspace?.path || !context.workspaceId && list.truncated) throw new Error("Cannot identify current workspace");
-  if (workspace.hostId && workspace.hostId !== "local") throw new Error("Editor pointers require a local workspace");
-  const path = await writePointer(workspace.path, key, jiraUrl);
-  const rel = relative2(workspace.path, path);
-  if (rel.startsWith("..") || isAbsolute3(rel)) throw new Error("Invalid editor path");
-  await host.host.call("editor.open", { workspaceId: workspace.id, path: rel.replaceAll("\\", "/") });
-  return { path };
+  return workspace;
+}
+async function openEditor(host, key, jiraUrl, target, signal, run = promisify2(execFile2)) {
+  try {
+    signal?.throwIfAborted();
+    issueKey(key);
+    const workspace = await resolveWorkspace(host, target, run, signal);
+    signal?.throwIfAborted();
+    if (workspace.hostId && workspace.hostId !== "local") throw new Error("Editor pointers require a local workspace");
+    const root = await realpath3(workspace.path);
+    signal?.throwIfAborted();
+    const path = await writePointer(root, key, jiraUrl, signal);
+    const rel = relative2(root, path);
+    if (rel.startsWith("..") || isAbsolute3(rel)) throw new Error("Invalid editor path");
+    signal?.throwIfAborted();
+    await host.host.call("editor.open", { workspaceId: workspace.id, path: rel.replaceAll("\\", "/") });
+    return { ok: true, workspacePath: root, workspaceId: workspace.id };
+  } catch (e) {
+    return { ok: false, error: signal?.aborted ? "Editor opening cancelled" : e instanceof Error ? e.message : "Could not open Jira editor" };
+  }
 }
 
 // src/worker/main.ts
@@ -22495,6 +22629,7 @@ async function activate(host) {
   let client;
   let fingerprint = "";
   const downloads = /* @__PURE__ */ new Map();
+  const editorPreferences = new EditorPreferenceStore(host);
   const stored = await host.storage.get("downloads");
   if (Array.isArray(stored)) for (const d of stored) downloads.set(d.id, d);
   async function settings() {
@@ -22527,7 +22662,10 @@ async function activate(host) {
     "jira.searchIssues": async (input, signal) => (await jira()).search(input?.jql ?? (await settings()).defaultJql, input?.startAt, input?.maxResults, signal),
     "jira.getIssue": async (input, signal) => (await jira()).issue(input.issueKey, signal),
     "jira.addComment": async (input, signal) => (await jira()).comment(input.issueKey, input.body, signal),
-    "jira.openInEditorTab": async (input) => openEditor(host, issueKey(input.issueKey), (await settings()).jiraUrl),
+    "workspace.listWorkspaces": async () => listWorkspaces(host),
+    "workspace.getEditorPreferences": async () => editorPreferences.get(),
+    "workspace.setEditorPreferences": async (input) => editorPreferences.set(input),
+    "jira.openInEditorTab": async (input, signal) => openEditor(host, input.issueKey, (await settings()).jiraUrl, input.workspaceTarget ?? ((await editorPreferences.get()).defaultEditorWorkspace || void 0), signal),
     "jira.getEditorContext": async (input) => editorContext(input.content, (await settings()).jiraUrl),
     "attachment.download": async (input, signal) => {
       const j = await jira(), issue = await j.issue(input.issueKey, signal), a = issue.fields.attachment?.find((a2) => a2.id === input.attachmentId);
@@ -22552,7 +22690,7 @@ async function activate(host) {
     "bots.listJobs": async (input) => bots.listJobs(input?.issueKey),
     "bots.openChat": async (input) => bots.openChat(input.jobId)
   };
-  for (const [name, handler] of Object.entries(methods)) registrations.push(host.panels.handle(name, (input, { signal }) => handler(input, signal)));
+  for (const [name, handler] of Object.entries(methods)) registrations.push(host.panels.handle(name, (input, context) => handler(input, context?.signal)));
   shutdown = async () => {
     registrations.forEach((d) => d.dispose());
     bots.dispose();

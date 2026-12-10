@@ -14,6 +14,9 @@ export const RPC_METHODS = Object.freeze([
   'jira.searchIssues',
   'jira.getIssue',
   'jira.addComment',
+  'workspace.listWorkspaces',
+  'workspace.getEditorPreferences',
+  'workspace.setEditorPreferences',
   'jira.openInEditorTab',
   'jira.getEditorContext',
   'attachment.download',
@@ -189,7 +192,24 @@ export function createOrcaBridge(orcaHost = globalThis.orca) {
     searchIssues: (params) => request('jira.searchIssues', params),
     getIssue: (issueKey) => request('jira.getIssue', { issueKey }),
     addComment: (issueKey, body) => request('jira.addComment', { issueKey, body }),
-    openInEditorTab: (issueKey) => request('jira.openInEditorTab', { issueKey }),
+    listWorkspaces: () => request('workspace.listWorkspaces', undefined),
+    getEditorPreferences: () => request('workspace.getEditorPreferences', undefined),
+    setEditorPreferences: (preferences) => request('workspace.setEditorPreferences', preferences),
+    openInEditorTab: (issueKeyOrParams, workspaceTarget) => {
+      if (issueKeyOrParams && typeof issueKeyOrParams === 'object') {
+        const { issueKey, workspaceTarget: target } = issueKeyOrParams;
+        return request(
+          'jira.openInEditorTab',
+          target === undefined ? { issueKey } : { issueKey, workspaceTarget: target },
+        );
+      }
+      return request(
+        'jira.openInEditorTab',
+        workspaceTarget === undefined
+          ? { issueKey: issueKeyOrParams }
+          : { issueKey: issueKeyOrParams, workspaceTarget },
+      );
+    },
     getEditorContext: (content) => request('jira.getEditorContext', { content }),
 
     downloadAttachment: (issueKey, attachmentId, confirmed) =>
