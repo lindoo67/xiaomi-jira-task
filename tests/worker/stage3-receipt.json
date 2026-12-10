@@ -1,0 +1,30 @@
+{
+  "task": "task_5525f267b7d3",
+  "result": "本轮四项后端修复均已完成，未改前端/文档文件，未 git commit。",
+  "filesModified": [
+    "orca-plugin.json", "package.json", "src/worker/main.ts", "src/worker/jira/transport.ts",
+    "tests/worker/build-worker.mjs", "tests/worker/bundle.test.mjs", "tests/worker/auth-regression.test.mjs",
+    "tests/worker/service.test.mjs", "tests/worker/smoke-live-jira.mjs", "tests/worker/stage3-receipt.json"
+  ],
+  "changes": {
+    "manifest": "移除 customEditors 不支持的 ui；面板 ui 保留。新增默认 false 的 insecureSkipTlsVerify 布尔设置。",
+    "bundle": "build:worker 使用 esbuild API 将 undici/tough-cookie 及传递依赖完整打入 worker/main.mjs，createRequire 仅供 Node 内置模块；构建检查拒绝非内置 external import。产物约 1.1MB，不再依赖运行时 node_modules。",
+    "tests": "npm test 包含 worker、ui 和 e2e/mock-flow.test.mjs。原有 46 项加新增 4 项回归共 50 项。",
+    "CAS": "对照 Python 参考流程，修复 Jira 给出的外部网关 service 被错误拒绝、重定向中无法再次 CAS 自动登录、缺少再次访问 Jira 以建立自身会话的问题；保留 CAS base path；显式使用 form-urlencoded POST 和 JSON Accept；CookieJar 全程接收/发送对应域 Cookie，Bearer 始终仅限 Jira origin。",
+    "TLS": "仅设置值严格为 true 时禁用 TLS 校验；默认仍校验证书。代理 TLS 同样遵循显式配置。手动 --live 冒烟将 JIRA_SSL_VERIFY=false 映射为该选项。",
+    "diagnostics": "新增有限枚举的 AuthTransportError 阶段与数值 HTTP 状态；真实冒烟仅输出阶段、HTTP 状态、成功或失败，不输出 URL、用户名、密码、Token、AppKey 或响应正文。"
+  },
+  "validation": {
+    "orca plugin validate . --json": {"exitCode": 0, "valid": true, "errors": []},
+    "npm run typecheck && npm run build:worker && npm test": {"exitCode": 0, "tests": 50, "passed": 50, "failed": 0, "skipped": 0},
+    "bundleIsolation": "PASS：生成单文件复制到没有 node_modules 的独立临时目录，使用子进程 Node 加载成功，activate/deactivate 导出有效。",
+    "regressions": "PASS：外部网关 service、重登、Cookie 与 Bearer 隔离、CAS base path 和脱敏错误、自签 HTTPS 默认拒绝而显式 true 接受。",
+    "npm run smoke:live -- --live": {"exitCode": 0, "casPostHttp": 200, "redirectFinalHttp": 200, "myself": "PASS", "oneIssueJql": "PASS", "lastRun": "最终实现下复测成功"}
+  },
+  "integrationNotes": [
+    "文档一致性测试通过，README/SETUP 的新参数说明由文档 Worker 同步，本 Worker 未修改文档。",
+    "开发 checkout 的 node_modules 可保留用于构建；目录安装时仅分发清单、worker/main.mjs 与前端资源，不需要或应包含 node_modules。",
+    "早期 .gitignore 中的 worker/ 会忽略 src/worker 和 tests/worker，已通知协调器处理，本轮未获授权修改 .gitignore。",
+    "本轮未重新验证真实 Bot 消息投递；上轮 plugin sender/mailbox 宿主兼容性风险仍应由集成验收覆盖。"
+  ]
+}

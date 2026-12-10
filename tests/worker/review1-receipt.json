@@ -1,0 +1,26 @@
+{
+  "task": "task_76710a2a3d43",
+  "result": "两个 Blocker 与 Bot 轮询重试建议均已修复，未修改前端/文档，未 git commit。",
+  "filesModified": [
+    ".gitignore", "package.json", "src/worker/jira/transport.ts", "src/worker/bots/bridge.ts",
+    "tests/worker/cancellation.test.mjs", "tests/worker/bot-retry.test.mjs", "tests/worker/package.test.mjs",
+    "tests/worker/review1-receipt.json"
+  ],
+  "generatedOutputs": ["worker/main.mjs", "dist/"],
+  "fixes": {
+    "ignoreAndDelivery": "删除无锚点 worker/，保留 node_modules/dist/.orca/env/part 临时文件忽略；package.json files 显式列出清单、单文件 Worker 与全部 UI 资源。",
+    "singleflight": "每个等待者分别监听自己的信号，共享 Flight 自有 AbortController 与等待者计数；单个取消立即返回 AbortError，其他等待者继续；只有最后一个等待者取消才中止底层认证，并立即允许新调用创建下一代 Flight。旧 Flight 的清理不会误清新 Flight。",
+    "abortErrors": "认证流程 I/O 只接收共享信号，普通 Jira 请求接收自己的信号；fetch 和 CAS JSON 解析保留 AbortError，不再洗成 network/cas_response。共享认证全部取消后不会设置 ready。",
+    "botRetries": "暂时失败保持 running；默认连续失败四次才转 unknown。失败后指数退避 5/10/20 秒，上限 60 秒；成功读取（即使空邮箱）重置连续失败计数及退避。仅重试读取邮箱，不会重新投递 Bot 请求。"
+  },
+  "validation": {
+    "command": "npm run typecheck && npm run build:worker && npm test && npm pack --dry-run",
+    "exitCode": 0,
+    "tests": {"total": 60, "pass": 60, "fail": 0, "skip": 0},
+    "newTests": "6 项取消隔离/重试交接/AbortError 测试，3 项 Bot 重试恢复/退避上限/成功重置测试，1 项 npm 打包清单测试。",
+    "gitVisibility": "git status --short --untracked-files=all src/worker tests/worker worker/main.mjs 列出完整源码、测试与产物；git check-ignore 对这些路径无匹配（退出 1，表示未被忽略）。",
+    "npmPack": {"entryCount": 17, "includes": ["orca-plugin.json", "worker/main.mjs", "panel/", "editor/", "src/ui/", "assets/"], "excludes": ["node_modules/", "tests/", "dist/", ".env*"]},
+    "bundle": "无 node_modules 的独立临时目录加载测试继续通过。"
+  },
+  "remaining": "本轮修复范围内无未决项；所有文件保持未提交，供协调器统一 Review 和提交。"
+}

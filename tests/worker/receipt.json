@@ -1,0 +1,34 @@
+{
+  "task": "task_5c3cd47384f5",
+  "summary": "后端核心与共享 RPC 契约已实现；未改 UI、panel、editor、assets、README、docs；未提交 git commit。",
+  "files": [
+    "package.json", "tsconfig.json", "orca-plugin.json", ".gitignore",
+    "src/shared/contracts.ts", "src/worker/main.ts", "src/worker/host.ts",
+    "src/worker/credentials.ts", "src/worker/editor.ts",
+    "src/worker/jira/x5.ts", "src/worker/jira/ca.ts", "src/worker/jira/transport.ts", "src/worker/jira/client.ts",
+    "src/worker/attachments/download.ts", "src/worker/bots/bridge.ts",
+    "tests/worker/core.test.mjs", "tests/worker/service.test.mjs", "tests/worker/smoke-live-jira.mjs", "tests/worker/receipt.json"
+  ],
+  "validation": {
+    "npm run typecheck": "PASS",
+    "npm test": "PASS: 16 tests",
+    "npm run build:worker": "PASS: worker/main.mjs generated (gitignored)",
+    "node tests/worker/smoke-live-jira.mjs": "PASS: skipped without --live, no credentials read",
+    "npm run smoke:live -- --live": "ATTEMPTED: FAIL cas_authentication_failed; /myself and JQL not verified; no secrets, identities, URLs or server errors printed"
+  },
+  "integration": {
+    "requests": "See src/shared/contracts.ts; every RpcMap method registered through host.panels.handle; events attachment:progress and bot:jobUpdated.",
+    "credentials": "auth.saveCredentials accepts patToken, casPassword, casAppKey. Other configuration uses host settings. Only os-keyring protection permits secrets persistence, otherwise memory only.",
+    "editor": "jira.getEditorContext accepts {content: pointer JSON string or object}; validates Jira origin configuration and schema. openInEditorTab uses current workspace ID, writes pointer and git info/exclude, then editor.open.",
+    "attachments": "download accepts issueKey and attachmentId from Jira; saveAs accepts returned downloadId and explicit absolute destination. COPYFILE_EXCL prevents overwrite. Bot attachmentIds accept original Jira attachment ID or download ID.",
+    "build": "npm install then npm run build:worker; UI worker may extend build script for UI packaging. Runtime dependencies undici and tough-cookie are external to worker/main.mjs and must be packaged/installed.",
+    "cache": "Private files under ~/.cache/orca/plugins/xiaomi-jira-task; bot ledger and downloaded attachment metadata use plugin storage. CLI calls use execFile with separate argv and body-file."
+  },
+  "openRisks": [
+    "Real CAS authentication chain did not pass using controlled local environment; do not claim live Jira acceptance. Need service-side authentication diagnosis without exposing secrets.",
+    "Orca CLI check --terminal plugin:xiaomi-jira --peek --json from this agent session was refused with consumer_fenced. No Bot was actually messaged. Plugin sender/mailbox end-to-end compatibility must be validated in the actual plugin worker host. Unconfirmed send or unreadable mailbox persists unknown state and does not automatically resend.",
+    "UI and installed-plugin end-to-end tests are outside this worker task; only backend unit tests and build are verified.",
+    "Attachments and prompt cache have no automatic retention policy yet. Plugin storage quota can limit long-running attachment metadata and large Bot job histories.",
+    "TLS verification remains enabled even when live environment requests JIRA_SSL_VERIFY=false; system CA and NODE_EXTRA_CA_CERTS are supported."
+  ]
+}
