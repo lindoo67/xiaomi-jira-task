@@ -19,7 +19,7 @@ export async function resolveCli(): Promise<string> {
  return process.platform==='linux'?'orca-ide':'orca.exe';
 }
 export function sendArgs(botName: string, file: string, subject: string, type: 'question'|'handoff'='question'): string[] {
- if (!/^[\p{L}\p{N}_.-]{1,128}$/u.test(botName)) throw new Error('Invalid bot name');
+ if (!/^(?!-)[\p{L}\p{N}_.-](?:[\p{L}\p{N}_.\- ]{0,126}[\p{L}\p{N}_.-])?$/u.test(botName)) throw new Error('Invalid bot name');
  if (!['question','handoff'].includes(type)) throw new Error('Invalid bot message type');
  return ['orchestration','send','--from','plugin:xiaomi-jira','--to',`bot:${botName}`,'--type',type,'--chat','new','--subject',subject,'--body-file',file,'--json'];
 }

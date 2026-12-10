@@ -80,7 +80,12 @@ test('HTML and truncated downloads leave no completed files or .part',async()=>{
 test('Bot prompt includes source data and controlled references; CLI arguments remain separate',()=>{
  const prompt=buildPrompt({key:'TEST-1',fields:{summary:'Summary',description:'Description',comment:{comments:[{body:'Comment'}]}}},[{filename:'a.pdf',path:'/safe/a.pdf',sha256:'abc'}],'Question');
  for(const text of ['Summary','Description','Comment','@/safe/a.pdf','Question','untrusted']) assert.ok(prompt.includes(text));
- const args=sendArgs('bot-name','/path with spaces/prompt-context.md','Analyze TEST-1');assert.equal(args[args.indexOf('--body-file')+1],'/path with spaces/prompt-context.md');assert.equal(args[args.indexOf('--from')+1],'plugin:xiaomi-jira');assert.throws(()=>sendArgs('x; rm -rf /','x','x'));
+ const args=sendArgs('bot-name','/path with spaces/prompt-context.md','Analyze TEST-1');assert.equal(args[args.indexOf('--body-file')+1],'/path with spaces/prompt-context.md');assert.equal(args[args.indexOf('--from')+1],'plugin:xiaomi-jira');
+ const spacedArgs=sendArgs('PR 评审官 Rex','/tmp/prompt-context.md','Analyze TEST-1');assert.equal(spacedArgs[spacedArgs.indexOf('--to')+1],'bot:PR 评审官 Rex');
+ assert.equal(sendArgs('稳定性专家 Lux','/tmp/prompt-context.md','Analyze TEST-1').includes('bot:稳定性专家 Lux'),true);
+ assert.throws(()=>sendArgs('x; rm -rf /','x','x'));
+ assert.throws(()=>sendArgs(' leading','x','x'));
+ assert.throws(()=>sendArgs('--flag','x','x'));
 });
 test('Bot ledger survives restart and polls correlated replies without consuming inbox',async()=>{
  let stored=[];const host={storage:{get:async()=>stored,set:async(_,v)=>{stored=v;}},panels:{post:()=>{}}};
