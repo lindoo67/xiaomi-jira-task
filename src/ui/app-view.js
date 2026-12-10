@@ -1031,7 +1031,7 @@ export function mountJiraApp({
       for (const bot of state.bots) {
         const opt = doc.createElement('option');
         opt.value = bot.name;
-        opt.textContent = `${bot.name} — ${extractBotSpecialty(bot)}`;
+        opt.textContent = bot.name;
         botSelect.appendChild(opt);
       }
       botSelect.value = state.selectedBotName || state.bots[0].name;
