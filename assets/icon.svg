@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#1E2430" />
+      <stop offset="1" stop-color="#12161F" />
+    </linearGradient>
+    <linearGradient id="mi" x1="24" y1="24" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FF7A1A" />
+      <stop offset="1" stop-color="#F25500" />
+    </linearGradient>
+    <linearGradient id="bot" x1="76" y1="74" x2="112" y2="110" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#38BDF8" />
+      <stop offset="1" stop-color="#2563EB" />
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="112" height="112" rx="26" fill="url(#bg)" stroke="#2F384A" stroke-width="2" />
+  <!-- Ticket card -->
+  <rect x="26" y="28" width="66" height="72" rx="12" fill="#232B3A" stroke="#3B475E" stroke-width="2" />
+  <rect x="36" y="40" width="28" height="8" rx="4" fill="url(#mi)" />
+  <rect x="36" y="56" width="46" height="6" rx="3" fill="#CBD5E1" />
+  <rect x="36" y="68" width="38" height="6" rx="3" fill="#94A3B8" />
+  <rect x="36" y="80" width="24" height="6" rx="3" fill="#64748B" />
+  <!-- Check / Bot spark badge -->
+  <circle cx="92" cy="88" r="20" fill="url(#bot)" stroke="#12161F" stroke-width="4" />
+  <path d="M92 77L94.9 85.1L103 88L94.9 90.9L92 99L89.1 90.9L81 88L89.1 85.1L92 77Z" fill="#FFFFFF" />
+</svg>

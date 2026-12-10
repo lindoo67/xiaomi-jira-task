@@ -1,0 +1,116 @@
+{
+  "manifestVersion": 2,
+  "id": "xiaomi-jira-task",
+  "name": "XiaoMi Jira Task",
+  "version": "0.1.0",
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "worker/main.mjs",
+  "engines": {
+    "orca": ">=1.4.291"
+  },
+  "capabilities": [
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "secrets:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "workspace:write"
+    },
+    {
+      "kind": "notifications:show"
+    }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "xiaomi-jira",
+        "title": "XiaoMi Jira",
+        "entry": "panel/index.html",
+        "ui": "html",
+        "whenHidden": "keep"
+      }
+    ],
+    "customEditors": [
+      {
+        "id": "xiaomi-jira-view",
+        "title": "XiaoMi Jira",
+        "extensions": [
+          ".xiaomi-jira"
+        ],
+        "entry": "editor/index.html"
+      }
+    ],
+    "settings": [
+      {
+        "key": "jiraUrl",
+        "title": "jiraUrl",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "casUrl",
+        "title": "casUrl",
+        "type": "string",
+        "default": "https://cas.mioffice.cn"
+      },
+      {
+        "key": "authMode",
+        "title": "authMode",
+        "type": "string",
+        "default": "cas_and_pat",
+        "enum": [
+          "cas_and_pat",
+          "cas_only",
+          "pat_only"
+        ]
+      },
+      {
+        "key": "casAppId",
+        "title": "casAppId",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "casUsername",
+        "title": "casUsername",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "defaultJql",
+        "title": "defaultJql",
+        "type": "string",
+        "default": "assignee = currentUser() ORDER BY updated DESC"
+      },
+      {
+        "key": "proxyUrl",
+        "title": "proxyUrl",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "attachmentAutoConfirmMb",
+        "title": "Attachment automatic confirmation limit (MB)",
+        "type": "number",
+        "default": 20,
+        "minimum": 0
+      },
+      {
+        "key": "insecureSkipTlsVerify",
+        "title": "Skip TLS certificate verification",
+        "description": "Only enable explicitly for a trusted internal gateway with an untrusted certificate.",
+        "type": "boolean",
+        "default": false
+      }
+    ]
+  }
+}

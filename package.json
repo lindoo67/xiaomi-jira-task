@@ -1,0 +1,30 @@
+{
+  "name": "xiaomi-jira-task",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "files": [
+    "orca-plugin.json",
+    "worker/main.mjs",
+    "panel/",
+    "editor/",
+    "src/ui/",
+    "assets/"
+  ],
+  "scripts": {
+    "build:worker": "tsc && node tests/worker/build-worker.mjs",
+    "build": "npm run build:worker",
+    "typecheck": "tsc --noEmit",
+    "test": "tsc && node --test tests/worker/*.test.mjs tests/ui/*.test.mjs tests/e2e/mock-flow.test.mjs",
+    "smoke:live": "tsc && node tests/worker/smoke-live-jira.mjs"
+  },
+  "dependencies": {
+    "undici": "^6.21.0",
+    "tough-cookie": "^5.1.2"
+  },
+  "devDependencies": {
+    "typescript": "^5.8.3",
+    "@types/node": "^22.15.0",
+    "esbuild": "^0.25.0"
+  }
+}
