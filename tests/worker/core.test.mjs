@@ -107,6 +107,28 @@ test('Bot analyze omits undefined properties for strict JSON bridge validation',
   assert.ok(posted.every(p=>Object.values(p).every(v=>v!==undefined)));
  } finally {bridge.dispose();await rm(root,{recursive:true,force:true});}
 });
+test('Bot analyze strips orca_session_id prefix and poll falls back to bot chats lastSaid',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'jira-bot-fallback-'));
+ let stored=[];
+ const host={storage:{get:async()=>stored,set:async(_,v)=>{stored=v;}},panels:{post:()=>{}}};
+ await mkdir(join(root,'attachments'),{recursive:true});
+ const bridge=new BotBridge(host,join(root,'jobs'),async(_,a)=>{
+  if (a[0]==='orchestration'&&a[1]==='send') return {stdout:JSON.stringify({ok:true,result:{messageId:'msg-1',message:{to_handle:'orca_session_id:chat-uuid-1'}}})};
+  if (a[0]==='orchestration'&&a[1]==='check') return {stdout:JSON.stringify({ok:true,result:{messages:[]}})};
+  if (a[0]==='bot'&&a[1]==='chats') return {stdout:JSON.stringify({ok:true,result:{chats:[{id:'chat-uuid-1',title:'plugin:xiaomi-jira: Analyze BUG-1',lastSaid:'Root cause found'}]}})};
+  throw new Error('unexpected cli');
+ });
+ try {
+  const job=await bridge.analyze({key:'BUG-1',fields:{summary:'S'}},'稳定性专家 Lux',[],'Q');
+  assert.equal(job.chatId,'chat-uuid-1');
+  assert.equal(job.state,'running');
+  await bridge.poll();
+  const done=bridge.getJob(job.id);
+  assert.equal(done.state,'completed');
+  assert.ok(done.result.includes('Root cause found'));
+  assert.ok(buildPrompt({key:'BUG-1',fields:{summary:'S'}},[]).includes('orca orchestration reply'));
+ } finally {bridge.dispose();await rm(root,{recursive:true,force:true});}
+});
 test('editor pointers and git worktree exclude, invalid keys and foreign contexts',async()=>{
  const root=await mkdtemp(join(tmpdir(),'jira-editor-'));try {
   await promisify(execFile)('git',['init','-q',root]);const file=await writePointer(root,'TEST-1','https://jira.test');const content=await readFile(file,'utf8');assert.equal(editorContext(content,'https://jira.test').issueKey,'TEST-1');assert.throws(()=>editorContext(content,'https://evil.test'));await assert.rejects(writePointer(root,'../bad','https://jira.test'));await writePointer(root,'TEST-2','https://jira.test');assert.equal((await readFile(join(root,'.git/info/exclude'),'utf8')).split('/.orca/jira-views/').length,2);
