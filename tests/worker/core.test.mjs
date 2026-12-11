@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtemp, readFile, readdir, rm, mkdir } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, mkdir, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Response } from 'undici';
@@ -126,7 +126,24 @@ test('Bot analyze strips orca_session_id prefix and poll falls back to bot chats
   const done=bridge.getJob(job.id);
   assert.equal(done.state,'completed');
   assert.ok(done.result.includes('Root cause found'));
-  assert.ok(buildPrompt({key:'BUG-1',fields:{summary:'S'}},[]).includes('orca orchestration reply'));
+  assert.ok(buildPrompt({key:'BUG-1',fields:{summary:'S'}},[],'Q','/tmp/result.md').includes('/tmp/result.md'));
+ } finally {bridge.dispose();await rm(root,{recursive:true,force:true});}
+});
+test('Bot poll reads full result.md file when present',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'jira-bot-resultfile-'));
+ const host={storage:{get:async()=>[],set:async()=>{}},panels:{post:()=>{}}};
+ await mkdir(join(root,'attachments'),{recursive:true});
+ const bridge=new BotBridge(host,join(root,'jobs'),async(_,a)=>{
+  if (a[0]==='orchestration'&&a[1]==='send') return {stdout:JSON.stringify({ok:true,result:{messageId:'msg-rf',message:{to_handle:'orca_session_id:chat-rf'}}})};
+  throw new Error('should not call cli when result.md exists');
+ });
+ try {
+  const job=await bridge.analyze({key:'BUG-2',fields:{summary:'S'}},'稳定性专家 Lux',[],'Q');
+  await writeFile(join(root,'jobs',job.id,'result.md'),'# Full Analysis\n\nDetailed findings.');
+  await bridge.poll();
+  const done=bridge.getJob(job.id);
+  assert.equal(done.state,'completed');
+  assert.equal(done.result,'# Full Analysis\n\nDetailed findings.');
  } finally {bridge.dispose();await rm(root,{recursive:true,force:true});}
 });
 test('editor pointers and git worktree exclude, invalid keys and foreign contexts',async()=>{
