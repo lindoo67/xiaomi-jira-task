@@ -51,7 +51,7 @@ export async function activate(host: WorkerHost) {
   'bots.listJobs':async input=>bots.listJobs(input?.issueKey),
   'bots.openChat':async input=>bots.openChat(input.jobId),
  };
- for (const [name,handler] of Object.entries(methods)) registrations.push(host.panels.handle(name,(input,context)=>(handler as (i: unknown,s?: AbortSignal)=>unknown)(input,context?.signal)));
+ for (const [name,handler] of Object.entries(methods)) registrations.push(host.panels.handle(name,async(input,context)=>{const res=await (handler as (i: unknown,s?: AbortSignal)=>Promise<unknown>)(input,context?.signal);return res===undefined?null:JSON.parse(JSON.stringify(res));}));
  shutdown=async()=>{registrations.forEach(d=>d.dispose());bots.dispose();await client?.transport.close();};
 }
 export default activate;

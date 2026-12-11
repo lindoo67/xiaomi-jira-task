@@ -93,6 +93,20 @@ test('Bot ledger survives restart and polls correlated replies without consuming
  const bridge=new BotBridge(host,'/tmp',async(_,a)=>{args=a;return {stdout:JSON.stringify({ok:true,result:{messages:[{thread_id:'msg',type:'reply',body:'Done'}]}})};});
  await bridge.init();try {await bridge.poll();assert.equal(bridge.getJob('job').state,'completed');assert.ok(args.includes('--peek'));assert.equal(stored[0].result,'Done');}finally {bridge.dispose();}
 });
+test('Bot analyze omits undefined properties for strict JSON bridge validation',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'jira-bot-json-'));
+ const posted=[];
+ const host={storage:{get:async()=>[],set:async()=>{}},panels:{post:(_,p)=>posted.push(p)}};
+ await mkdir(join(root,'attachments'),{recursive:true});
+ const bridge=new BotBridge(host,join(root,'jobs'),async()=>({stdout:JSON.stringify({ok:true,result:{messageId:'msg-only'}})}));
+ try {
+  const job=await bridge.analyze({key:'TEST-1',fields:{summary:'S'}},'PR 评审官 Rex',[],'Q');
+  assert.equal(job.messageId,'msg-only');
+  assert.equal('chatId' in job,false);
+  assert.ok(Object.values(job).every(v=>v!==undefined));
+  assert.ok(posted.every(p=>Object.values(p).every(v=>v!==undefined)));
+ } finally {bridge.dispose();await rm(root,{recursive:true,force:true});}
+});
 test('editor pointers and git worktree exclude, invalid keys and foreign contexts',async()=>{
  const root=await mkdtemp(join(tmpdir(),'jira-editor-'));try {
   await promisify(execFile)('git',['init','-q',root]);const file=await writePointer(root,'TEST-1','https://jira.test');const content=await readFile(file,'utf8');assert.equal(editorContext(content,'https://jira.test').issueKey,'TEST-1');assert.throws(()=>editorContext(content,'https://evil.test'));await assert.rejects(writePointer(root,'../bad','https://jira.test'));await writePointer(root,'TEST-2','https://jira.test');assert.equal((await readFile(join(root,'.git/info/exclude'),'utf8')).split('/.orca/jira-views/').length,2);

@@ -22339,7 +22339,7 @@ var BotBridge = class {
   async update(job) {
     job.updatedAt = (/* @__PURE__ */ new Date()).toISOString();
     await this.persist();
-    this.host.panels.post("bot:jobUpdated", { ...job });
+    this.host.panels.post("bot:jobUpdated", JSON.parse(JSON.stringify(job)));
   }
   listJobs(key) {
     return this.jobs.filter((j) => !key || j.issueKey === key).map((j) => ({ ...j }));
@@ -22375,8 +22375,10 @@ var BotBridge = class {
     await this.update(job);
     try {
       const receipt = await this.cli(args);
-      job.messageId = receipt.message?.id || receipt.messageId || receipt.id;
-      job.chatId = receipt.chatId || receipt.chat?.id || receipt.delivery?.chatId || receipt.message?.to_handle;
+      const msgId = receipt.message?.id || receipt.messageId || receipt.id;
+      const cId = receipt.chatId || receipt.chat?.id || receipt.delivery?.chatId || receipt.message?.to_handle;
+      if (msgId) job.messageId = msgId;
+      if (cId) job.chatId = cId;
       if (!this.jobs.some((j) => j.state === "running")) {
         this.pollFailures = 0;
         this.nextPollAt = 0;
@@ -22388,7 +22390,7 @@ var BotBridge = class {
       job.error = "Delivery could not be confirmed; inspect Bot chat before retrying.";
     }
     await this.update(job);
-    return { ...job };
+    return JSON.parse(JSON.stringify(job));
   }
   async poll() {
     if (this.polling || this.retry.now() < this.nextPollAt || !this.jobs.some((j) => j.state === "running")) return;
@@ -22690,7 +22692,10 @@ async function activate(host) {
     "bots.listJobs": async (input) => bots.listJobs(input?.issueKey),
     "bots.openChat": async (input) => bots.openChat(input.jobId)
   };
-  for (const [name, handler] of Object.entries(methods)) registrations.push(host.panels.handle(name, (input, context) => handler(input, context?.signal)));
+  for (const [name, handler] of Object.entries(methods)) registrations.push(host.panels.handle(name, async (input, context) => {
+    const res = await handler(input, context?.signal);
+    return res === void 0 ? null : JSON.parse(JSON.stringify(res));
+  }));
   shutdown = async () => {
     registrations.forEach((d) => d.dispose());
     bots.dispose();

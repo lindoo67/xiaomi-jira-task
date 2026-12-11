@@ -50,7 +50,7 @@ export class BotBridge {
  }
  dispose() {if (this.timer) clearInterval(this.timer);}
  private persist() {const snapshot=JSON.parse(JSON.stringify(this.jobs)); this.write=this.write.catch(()=>{}).then(()=>this.host.storage.set('botJobs',snapshot)); return this.write;}
- private async update(job: BotAnalysisJob) {job.updatedAt=new Date().toISOString();await this.persist();this.host.panels.post('bot:jobUpdated',{...job});}
+ private async update(job: BotAnalysisJob) {job.updatedAt=new Date().toISOString();await this.persist();this.host.panels.post('bot:jobUpdated',JSON.parse(JSON.stringify(job)));}
  listJobs(key?: string) {return this.jobs.filter(j=>!key||j.issueKey===key).map(j=>({...j}));}
  getJob(id: string) {const job=this.jobs.find(j=>j.id===id); if (!job) throw new Error('Bot job not found'); return {...job};}
  async list(): Promise<BotInfo[]> {const data=await this.cli(['bot','list','--json']);return Array.isArray(data)?data:(data.bots||[]);}
@@ -66,13 +66,15 @@ export class BotBridge {
   this.jobs.push(job);await this.update(job);
   try {
    const receipt=await this.cli(args);
-   job.messageId=receipt.message?.id||receipt.messageId||receipt.id;
-   job.chatId=receipt.chatId||receipt.chat?.id||receipt.delivery?.chatId||receipt.message?.to_handle;
+   const msgId=receipt.message?.id||receipt.messageId||receipt.id;
+   const cId=receipt.chatId||receipt.chat?.id||receipt.delivery?.chatId||receipt.message?.to_handle;
+   if (msgId) job.messageId=msgId;
+   if (cId) job.chatId=cId;
    if (!this.jobs.some(j=>j.state==='running')) {this.pollFailures=0;this.nextPollAt=0;}
    job.state=job.messageId?'running':'unknown';
    if (!job.messageId) job.error='Delivery receipt has no message ID; inspect Bot chat before retrying.';
   } catch {job.state='unknown';job.error='Delivery could not be confirmed; inspect Bot chat before retrying.';}
-  await this.update(job);return {...job};
+  await this.update(job);return JSON.parse(JSON.stringify(job));
  }
  async poll() {
   if (this.polling||this.retry.now()<this.nextPollAt||!this.jobs.some(j=>j.state==='running')) return; this.polling=true;
