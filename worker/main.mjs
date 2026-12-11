@@ -22696,6 +22696,10 @@ async function openEditor(host, key, jiraUrl, target, signal, run = promisify2(e
     const rel = relative2(root, path);
     if (rel.startsWith("..") || isAbsolute3(rel)) throw new Error("Invalid editor path");
     signal?.throwIfAborted();
+    if (target !== void 0) {
+      await host.host.call("workspace.open", { workspaceId: workspace.id });
+      signal?.throwIfAborted();
+    }
     await host.host.call("editor.open", { workspaceId: workspace.id, path: rel.replaceAll("\\", "/") });
     return { ok: true, workspacePath: root, workspaceId: workspace.id };
   } catch (e) {

@@ -16,6 +16,7 @@ function mockHost(workspaces=[],context=null,settings={}) {
    calls.push([method,params]);
    if (method==='workspace.list') return {workspaces};
    if (method==='workspace.readContext') return context;
+   if (method==='workspace.open') return {opened:true};
    if (method==='editor.open') return {};
    throw new Error('Unexpected host method '+method);
   }},
@@ -35,6 +36,7 @@ test('default workspace opens through RPC without reading an active workspace',a
   const result=await host.handlers.get('jira.openInEditorTab')({issueKey:'TEST-1'},{signal:new AbortController().signal});
   assert.deepEqual(result,{ok:true,workspacePath:root,workspaceId:workspace.id});
   assert.ok(!host.calls.some(([method])=>method==='workspace.readContext'));
+  assert.ok(host.calls.some(([method,p])=>method==='workspace.open'&&p.workspaceId===workspace.id));
   assert.deepEqual(host.calls.at(-1),['editor.open',{workspaceId:workspace.id,path:'.orca/jira-views/TEST-1.xiaomi-jira'}]);
   assert.equal(JSON.parse(await readFile(join(root,'.orca/jira-views/TEST-1.xiaomi-jira'),'utf8')).issueKey,'TEST-1');
   await assert.rejects(stat(join(root,'.git')),/ENOENT/);

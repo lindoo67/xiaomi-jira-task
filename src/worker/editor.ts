@@ -108,6 +108,10 @@ export async function openEditor(host: WorkerHost,key: string,jiraUrl: string,ta
  const path=await writePointer(root,key,jiraUrl,signal); const rel=relative(root,path);
  if (rel.startsWith('..')||isAbsolute(rel)) throw new Error('Invalid editor path');
  signal?.throwIfAborted();
+ if (target!==undefined) {
+  await host.host.call('workspace.open',{workspaceId:workspace.id});
+  signal?.throwIfAborted();
+ }
  await host.host.call('editor.open',{workspaceId:workspace.id,path:rel.replaceAll('\\','/')}); return {ok:true,workspacePath:root,workspaceId:workspace.id};
  } catch(e) {return {ok:false,error:signal?.aborted?'Editor opening cancelled':e instanceof Error?e.message:'Could not open Jira editor'};}
 }
